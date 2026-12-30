@@ -3,10 +3,15 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 compatibility_flags = [ "nodejs_compat" ]
 
-# All settings (API_ID, API_HASH, BOT_TOKEN, BIN_CHANNEL, ADMIN_IDS, MIRROR_BOT_TOKEN_n) are read
-# from this file at runtime, so no secrets have to be set by hand.
+# Keep variables and secrets that are set in the Cloudflare dashboard across deployments.
+# Without this, wrangler replaces the dashboard variables with the [vars] block below on every push.
+# Secrets are always kept by Cloudflare.
+keep_vars = true
+
+# All settings (API_ID, API_HASH, BOT_TOKEN, BIN_CHANNEL, ADMIN_IDS, MIRROR_BOT_TOKEN_n) come from
+# the Cloudflare dashboard, or optionally from a raw .dev.vars style file at GIST_URL.
 [vars]
-GIST_URL = "https://example.com/none"
+GIST_URL = ""
 
 # One KV namespace holds everything (login session, webhook state, file keys).
 # It is created automatically (Deploy button / wrangler deploy / npm run setup).
