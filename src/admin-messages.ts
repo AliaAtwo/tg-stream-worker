@@ -40,6 +40,16 @@ export interface AdminStrings {
     statsFloodHeader: string;
     statsFloodLine: (label: string, count: number, agoSeconds: number) => string;
     statsFloodNone: (label: string) => string;
+    membersHeader: string;
+    membersTotal: (n: number) => string;
+    membersActiveToday: (n: number) => string;
+    membersNewToday: (n: number) => string;
+    quotaHeader: string;
+    quotaRequests: (used: number, limit: number, remaining: number, percent: number, bar: string) => string;
+    quotaDuration: (usedGbS: number, limitGbS: number, remainingGbS: number, hoursLeft: number, percent: number, bar: string) => string;
+    quotaNote: string;
+    statsTodayBytes: (size: string) => string;
+    statsFloodToday: (n: number) => string;
 }
 
 const agoFa = (s: number) =>
@@ -48,6 +58,8 @@ const agoEn = (s: number) =>
     s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const num = (n: number, digits = 0) =>
+    (Number.isFinite(n) ? n : 0).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const A: Record<Lang, AdminStrings> = {
     fa: {
@@ -91,6 +103,18 @@ export const A: Record<Lang, AdminStrings> = {
         statsFloodHeader: "<b>«FLOOD_WAIT» هر ربات:</b>",
         statsFloodLine: (label, count, ago) => `${label} · ${count} بار · آخرین بار ${agoFa(ago)}`,
         statsFloodNone: (label) => `${label} · بدون «flood»`,
+        membersHeader: "<b>👥 اعضا</b>",
+        membersTotal: (n) => `• کل اعضا: <b>${num(n)}</b>`,
+        membersActiveToday: (n) => `• فعال امروز (UTC): ${num(n)}`,
+        membersNewToday: (n) => `• جدید امروز (UTC): ${num(n)}`,
+        quotaHeader: "<b>⚡ سقف روزانهٔ رایگان کلودفلر (به وقت UTC)</b>",
+        quotaRequests: (used, limit, remaining, percent, bar) =>
+            `درخواست‌ها: ${num(used)} از ${num(limit)}\nباقی‌مانده: <b>${num(remaining)}</b>\n${bar} ${num(percent, 1)}٪`,
+        quotaDuration: (used, limit, remaining, hoursLeft, percent, bar) =>
+            `زمان استریم (تقریبی): ${num(used, 1)} از ${num(limit)} GB-s\nباقی‌مانده: ${num(remaining, 1)} GB-s (~${num(hoursLeft, 1)} ساعت)\n${bar} ${num(percent, 1)}٪`,
+        quotaNote: "این سقف‌ها تقریبی‌ان و هر روز ۰۰:۰۰ UTC (۰۳:۳۰ تهران) خودکار صفر می‌شن.",
+        statsTodayBytes: (size) => `حجم ارسال‌شده امروز: ${size}`,
+        statsFloodToday: (n) => `رویدادهای «FLOOD_WAIT» امروز: ${num(n)}`,
     },
     en: {
         denied: (id) => `⛔ Access denied.\nYour Telegram id: <code>${id}</code>\nIf you own this bot, add that id to ADMIN_IDS.`,
@@ -133,5 +157,17 @@ export const A: Record<Lang, AdminStrings> = {
         statsFloodHeader: "<b>FLOOD_WAIT per bot:</b>",
         statsFloodLine: (label, count, ago) => `${label} · ${count} time(s) · last ${agoEn(ago)}`,
         statsFloodNone: (label) => `${label} · no flood`,
+        membersHeader: "<b>👥 Members</b>",
+        membersTotal: (n) => `• Total members: <b>${num(n)}</b>`,
+        membersActiveToday: (n) => `• Active today (UTC): ${num(n)}`,
+        membersNewToday: (n) => `• New today (UTC): ${num(n)}`,
+        quotaHeader: "<b>⚡ Cloudflare free daily quota (UTC)</b>",
+        quotaRequests: (used, limit, remaining, percent, bar) =>
+            `Requests: ${num(used)} of ${num(limit)}\nRemaining: <b>${num(remaining)}</b>\n${bar} ${num(percent, 1)}%`,
+        quotaDuration: (used, limit, remaining, hoursLeft, percent, bar) =>
+            `Stream time (estimate): ${num(used, 1)} of ${num(limit)} GB-s\nRemaining: ${num(remaining, 1)} GB-s (~${num(hoursLeft, 1)} h)\n${bar} ${num(percent, 1)}%`,
+        quotaNote: "These limits are an estimate and reset automatically at 00:00 UTC (03:30 Tehran).",
+        statsTodayBytes: (size) => `Data sent today: ${size}`,
+        statsFloodToday: (n) => `FLOOD events today: ${num(n)}`,
     },
 };

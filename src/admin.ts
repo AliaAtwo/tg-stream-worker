@@ -82,6 +82,19 @@ async function checkView(env: Env, lang: Lang): Promise<View> {
     };
 }
 
+// Cloudflare free plan: 100,000 requests and 13,000 GB-s of Durable Object duration per day.
+// A Durable Object with 128 MB of memory uses 0.125 GB, so 13,000 GB-s is about 28.9 hours.
+export const FREE_REQUESTS_PER_DAY = 100_000;
+export const FREE_GBS_PER_DAY = 13_000;
+const GB_PER_MS = 0.125 / 1000; // ms -> seconds -> GB-s (128 MB object)
+
+/** "▰▰▰▱▱▱▱▱▱▱" for 0..100 percent. */
+export function progressBar(percent: number, width = 10): string {
+    const p = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
+    const filled = p <= 0 ? 0 : Math.min(width, Math.max(1, Math.round((p / 100) * width)));
+    return "▰".repeat(filled) + "▱".repeat(width - filled);
+}
+
 async function statsView(env: Env, lang: Lang): Promise<View> {
     const a = A[lang];
     const back = { inline_keyboard: [[{ text: a.btnBack, callback_data: "adm:menu" }]] };
@@ -99,12 +112,37 @@ async function statsView(env: Env, lang: Lang): Promise<View> {
         const f = s.floods?.[b.key];
         return f ? a.statsFloodLine(b.label, f.count, Math.max(0, Math.round((now - f.last) / 1000))) : a.statsFloodNone(b.label);
     });
+
+    // Today's usage (the guard rolls the daily counters at 00:00 UTC).
+    const day = s.daily ?? {};
+    const reqUsed = Math.max(0, Number(day.requests) || 0);
+    const reqRemaining = Math.max(0, FREE_REQUESTS_PER_DAY - reqUsed);
+    const reqPct = Math.min(100, (reqUsed / FREE_REQUESTS_PER_DAY) * 100);
+    const gbsUsed = Math.max(0, (Number(day.streamMs) || 0) * GB_PER_MS);
+    const gbsRemaining = Math.max(0, FREE_GBS_PER_DAY - gbsUsed);
+    const gbsPct = Math.min(100, (gbsUsed / FREE_GBS_PER_DAY) * 100);
+    const hoursLeft = gbsRemaining / 0.125 / 3600;
+    const members = s.members ?? { total: 0, activeToday: 0, newToday: 0 };
+    const todayBytes = humanSize(Number(day.bytes) || 0) || "0 B";
+
     return {
         text: [
             a.statsHeader,
             "",
+            a.membersHeader,
+            a.membersTotal(members.total),
+            a.membersActiveToday(members.activeToday),
+            a.membersNewToday(members.newToday),
+            "",
+            a.quotaHeader,
+            a.quotaRequests(reqUsed, FREE_REQUESTS_PER_DAY, reqRemaining, reqPct, progressBar(reqPct)),
+            a.quotaDuration(gbsUsed, FREE_GBS_PER_DAY, gbsRemaining, hoursLeft, gbsPct, progressBar(gbsPct)),
+            a.quotaNote,
+            "",
             a.statsActive(s.active),
             a.statsBytes(humanSize(s.bytes) || "0 B"),
+            a.statsTodayBytes(todayBytes),
+            a.statsFloodToday(Number(day.floods) || 0),
             a.statsCache(s.hit, s.miss, percent),
             "",
             a.statsFloodHeader,

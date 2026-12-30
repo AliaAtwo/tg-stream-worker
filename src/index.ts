@@ -4,10 +4,14 @@ import { tg } from "./telegram";
 import { adminIds, isAdmin, isAwaitingToken, handleAdminCommand, handleAdminCallback, handleAdminToken } from "./admin";
 import { getHelpers } from "./bots";
 import { loadEnv } from "./config";
+import { guardCall } from "./guard";
 
 export type { Env };
 export { GuardDO } from "./guard";
-import { T, Lang, PICK_LANGUAGE_TEXT, langKeyboard, changeLangKeyboard, langFromCode, humanSize, escapeHtml } from "./messages";
+import {
+    T, PICK_LANGUAGE_TEXT, langKeyboard, changeLangKeyboard, linkKeyboard, langFromCode, humanSize,
+} from "./messages";
+import type { Lang, FileKind, LinkCard } from "./messages";
 
 async function sha256Hex(text: string): Promise<string> {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -78,6 +82,28 @@ async function ensureWebhook(env: Env, origin: string, force = false): Promise<a
 
 let lastEnsureAt = 0; // per isolate, so a flood of GET / cannot burn the daily KV read quota
 
+// Every request to the worker counts toward Cloudflare's 100,000 free requests per day.
+// Counts are batched in memory and flushed to the guard at most every FLUSH_MS, so the quota
+// display does not add one extra Durable Object call per request.
+const REQUEST_FLUSH_MS = 1500;
+let pendingRequests = 0;
+let requestFlushPending = false;
+
+function countRequest(env: Env, ctx: ExecutionContext): void {
+    pendingRequests++;
+    if (requestFlushPending) return;
+    requestFlushPending = true;
+    ctx.waitUntil(new Promise<void>((resolve) => {
+        setTimeout(async () => {
+            requestFlushPending = false;
+            const n = pendingRequests;
+            pendingRequests = 0;
+            await guardCall(env, "usage.hit", { n });
+            resolve();
+        }, REQUEST_FLUSH_MS);
+    }));
+}
+
 function json(data: unknown, status = 200): Response {
     return new Response(JSON.stringify(data, null, 2), {
         status,
@@ -94,6 +120,8 @@ export default {
         const botPath = "/bot" + env.BOT_TOKEN;
 
         try {
+            countRequest(env, ctx);
+
             // ---- Health + lazy auto-setup -------------------------------------------------
             if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/status")) {
                 if (env.BOT_TOKEN && Date.now() - lastEnsureAt > 30_000) {
@@ -258,6 +286,11 @@ async function handleUpdate(update: any, env: Env, ctx: ExecutionContext, origin
     const messageId = message.message_id;
     const userId = message.from?.id ?? chatId;
 
+    // Count every real user who talks to the bot (new /start, commands, files) for the member stats.
+    if (update.message && message.from?.id && !message.from.is_bot) {
+        ctx.waitUntil(guardCall(env, "member.touch", { id: Number(message.from.id) }));
+    }
+
     const text: string = message.text || "";
 
     // The admin panel is waiting for a bot token (or the admin cancels with /cancel).
@@ -321,6 +354,7 @@ async function handleUpdate(update: any, env: Env, ctx: ExecutionContext, origin
 
     const fileId = media.file_id;
     const fileName = media.file_name || (message.video ? "video.mp4" : message.audio ? "audio.mp3" : "file");
+    const kind = fileKind(message);
 
     // Copy the file to the private bin channel BEFORE answering,
     // so the link already works when the user clicks it.
@@ -352,14 +386,30 @@ async function handleUpdate(update: any, env: Env, ctx: ExecutionContext, origin
     }
     const directLink = `${base}/dl/${fileId}?name=${encodeURIComponent(fileName)}`;
 
-    const size = humanSize(media.file_size);
-    await tg(env, "sendMessage", {
+    const card: LinkCard = { fileName, size: humanSize(media.file_size), kind, url: directLink };
+    const payload: any = {
         chat_id: chatId,
-        text: `📎 <b>${escapeHtml(fileName)}</b>${size ? `\n📦 ${size}` : ""}\n\n${t.linkHeader}\n${directLink}`,
+        text: t.linkCard(card),
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
+        reply_markup: linkKeyboard(lang, directLink),
         reply_to_message_id: messageId,
-    });
+    };
+    const sent = await tg(env, "sendMessage", payload);
+    if (!sent.ok) {
+        // An older Bot API may reject the styled/copy buttons: send the same card with a plain URL button.
+        await tg(env, "sendMessage", { ...payload, reply_markup: linkKeyboard(lang, directLink, true) });
+    }
+}
+
+/** What kind of file the user sent, for the type row of the link card. */
+function fileKind(message: any): FileKind {
+    if (message.video) return "video";
+    if (message.animation) return "animation";
+    if (message.video_note) return "video_note";
+    if (message.voice) return "voice";
+    if (message.audio) return "audio";
+    return "document";
 }
 
 /** One short-lived instance per download request. */

@@ -171,12 +171,21 @@ async function openLease(env: any, ip: string, file: string): Promise<Lease | nu
     if (r && r.ok === false) return null;
 
     let bytes = 0;
+    let ms = 0;
     let closed = false;
+    let lastAt = Date.now();
     const send = async (op: "beat" | "release") => {
-        const d = { bytes, ...takeCacheStats() };
+        // "ms" is how long this connection has been streaming since the previous report, used by
+        // the daily quota estimate (Durable Object GB-s = seconds * 0.125 for a 128 MB object).
+        const nowMs = Date.now();
+        ms += nowMs - lastAt;
+        lastAt = nowMs;
+        const d = { bytes, ms, ...takeCacheStats() };
         bytes = 0;
         if (!(await guardCall(env, op, { id, ip, file, ...d }))) {
-            bytes += d.bytes; cacheStats.hit += d.hit; cacheStats.miss += d.miss;
+            bytes += d.bytes; ms = d.ms; cacheStats.hit += d.hit; cacheStats.miss += d.miss;
+        } else {
+            ms = 0;
         }
     };
     const timer = setInterval(() => { void send("beat"); }, BEAT_MS);

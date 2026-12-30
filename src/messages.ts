@@ -13,13 +13,29 @@ export function langFromCode(code?: string): Lang {
     return (code || "").toLowerCase().startsWith("fa") ? "fa" : "en";
 }
 
+export type FileKind = "video" | "audio" | "voice" | "video_note" | "animation" | "document";
+
+export interface LinkCard {
+    fileName: string;
+    size: string; // already formatted with humanSize(), empty when unknown
+    kind: FileKind;
+    url: string;
+}
+
+export const KIND_LABELS: Record<Lang, Record<FileKind, string>> = {
+    fa: { video: "ویدیو", audio: "صوت", voice: "پیام صوتی", video_note: "ویدیوپیام", animation: "انیمیشن", document: "سند" },
+    en: { video: "Video", audio: "Audio", voice: "Voice message", video_note: "Video message", animation: "Animation", document: "Document" },
+};
+
 export interface Strings {
     start: string;
     help: string;
     info: string;
     btnChangeLang: string;
     langSet: string;
-    linkHeader: string;
+    linkCard: (card: LinkCard) => string;
+    btnDownload: string;
+    btnCopy: string;
     setupIncomplete: string;
     storeFailed: (reason: string) => string;
     commands: { command: string; description: string }[];
@@ -67,7 +83,19 @@ export const T: Record<Lang, Strings> = {
 
         btnChangeLang: "🌐 تغییر زبان",
         langSet: "زبان فارسی انتخاب شد ✅",
-        linkHeader: "🔗 لینک مستقیم دانلود:",
+        linkCard: ({ fileName, size, kind, url }) => [
+            "⚡ <b>لینک مستقیم آماده شد</b>",
+            "",
+            "<blockquote>📄 <b>نام فایل:</b>",
+            `<code>${escapeHtml(fileName)}</code>`,
+            ...(size ? [`📦 <b>حجم:</b> ${escapeHtml(size)}`] : []),
+            `🗂 <b>نوع:</b> ${KIND_LABELS.fa[kind]}`,
+            `🔗 <b>لینک:</b> <a href="${escapeHtml(url)}">باز کردن لینک</a></blockquote>`,
+            "",
+            "👇 دانلود مستقیم یا کپی لینک، از دکمه‌های زیر.",
+        ].join("\n"),
+        btnDownload: "⬇️ دانلود مستقیم",
+        btnCopy: "📋 کپی لینک",
         setupIncomplete: "راه‌اندازی سرور کامل نیست: مقدار «BIN_CHANNEL» تنظیم نشده.",
         storeFailed: (reason) =>
             `ذخیره‌ی فایل در «BIN_CHANNEL» ممکن نشد.\nپاسخ تلگرام: ${reason}\n\nمطمئن شو ربات «ادمین» اون کانال هست و مقدار «BIN_CHANNEL» درسته (مثلاً -100123456789).`,
@@ -120,7 +148,19 @@ If you find a problem or have an idea, open an issue in the repository.`,
 
         btnChangeLang: "🌐 Change language",
         langSet: "English selected ✅",
-        linkHeader: "🔗 Direct download link:",
+        linkCard: ({ fileName, size, kind, url }) => [
+            "⚡ <b>Direct link is ready</b>",
+            "",
+            "<blockquote>📄 <b>File name:</b>",
+            `<code>${escapeHtml(fileName)}</code>`,
+            ...(size ? [`📦 <b>Size:</b> ${escapeHtml(size)}`] : []),
+            `🗂 <b>Type:</b> ${KIND_LABELS.en[kind]}`,
+            `🔗 <b>Link:</b> <a href="${escapeHtml(url)}">Open link</a></blockquote>`,
+            "",
+            "👇 Download directly or copy the link with the buttons below.",
+        ].join("\n"),
+        btnDownload: "⬇️ Direct download",
+        btnCopy: "📋 Copy link",
         setupIncomplete: "Server setup is incomplete: the BIN_CHANNEL secret is not set.",
         storeFailed: (reason) =>
             `Could not store the file in BIN_CHANNEL.\nTelegram says: ${reason}\n\nMake sure the bot is an ADMIN of that channel and BIN_CHANNEL is the correct id (for example -100123456789).`,
@@ -149,6 +189,17 @@ export function langKeyboard() {
 /** The small "change language" button under the welcome message. */
 export function changeLangKeyboard(lang: Lang) {
     return { inline_keyboard: [[{ text: T[lang].btnChangeLang, callback_data: "lang:menu" }]] };
+}
+
+/**
+ * Buttons under the link card: a blue download button plus a one-tap copy button.
+ * `simple` drops the optional Bot API styling (used only if Telegram rejects the decorated one).
+ */
+export function linkKeyboard(lang: Lang, url: string, simple = false) {
+    const t = T[lang];
+    const download = simple ? { text: t.btnDownload, url } : { text: t.btnDownload, url, style: "primary" };
+    const copy = simple ? [] : [{ text: t.btnCopy, copy_text: { text: url } }];
+    return { inline_keyboard: [[download, ...copy]] };
 }
 
 export function humanSize(bytes?: number): string {
